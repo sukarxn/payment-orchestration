@@ -142,6 +142,16 @@ Any invalid transition must be rejected with an `InvalidStateTransitionException
 - → **PARTIALLY_REFUNDED** (REFUND_PARTIAL)
 - → **REFUND_FAILED** (REFUND_FAILURE)
 
+### From PARTIALLY_REFUNDED
+- → **REFUND_INITIATED** (REFUND_REQUESTED)
+- → **REFUNDED** (REFUND_SUCCESS)
+- → **PARTIALLY_REFUNDED** (REFUND_PARTIAL)
+- → **REFUND_FAILED** (REFUND_FAILURE)
+
+### From REFUND_FAILED  ← NEW
+- → **REFUND_INITIATED** (RETRY_REFUND)
+- → **FAILED** (MAX_RETRIES)
+
 ### From VOID_INITIATED
 - → **VOIDED** (VOID_SUCCESS)
 
@@ -150,59 +160,108 @@ Any invalid transition must be rejected with an `InvalidStateTransitionException
 - **REFUNDED** — No further transitions
 - **VOIDED** — No further transitions
 - **ABANDONED** — No further transitions
-
+- **SETTLED** — No further transitions  ← NEW
+- **AUTH_EXPIRED** — No further transitions  ← NEW
 ---
-
-## 6. Transition Rules
 
 ### Rule 1: Strict Validation
 
-A transition is only allowed if the pair `(current_state, event)` exists in the allowed transitions map.
+A transition is only allowed if the pair `(current_state, event)` exists in the
+allowed transitions map. Any pair not in the map is rejected before any other
+logic executes.
 
 ### Rule 2: Idempotency
 
-- Repeated events should NOT create duplicate transitions
-- The same transition should be safely re-applied without side effects
+Before applying a transition, check `transaction_state_log` for an existing
+record matching `(transaction_id, from_state, event)`. If found:
+- Return the existing `to_state` immediately
+- Do not write a new log record
+- Do not re-execute any side effects
+
+The lookup key is `(transaction_id, from_state, event)`. The same
+`Idempotency-Key` on the HTTP request must map to the same lookup.
 
 ### Rule 3: Audit Logging (MANDATORY)
 
-Every transition must create a record in `transaction_state_log`:
-
-```
+Every attempted transition — successful or rejected — must create a record in
+`transaction_state_log`:
 transaction_id    — UUID of the transaction
-from_state        — Previous state
-to_state          — New state
-event             — Event that triggered the transition
-timestamp         — When the transition occurred
-```
+from_state        — State before the transition
+to_state          — State after the transition (null if rejected)
+event             — Event that triggered the attempt
+status            — APPLIED | REJECTED
+actor             — Source: WEBHOOK | INTERNAL | USER | SCHEDULER
+gateway_ref       — Gateway-supplied reference ID (if available)
+metadata          — JSON: retry count, partial amount, or other context
+timestamp         — When the transition was attempted
+
+Rejected transitions must be logged with `status = REJECTED` and `to_state =
+null`. They must never be silently dropped.
 
 ### Rule 4: Concurrency Safety
 
-State transitions must be protected via database locking using `SELECT FOR UPDATE` on the transactions table row before modifying state.
+The following operations must execute inside a single database transaction, in
+order, with no intermediate commits:
+
+1. `SELECT FOR UPDATE` on the `transactions` row
+2. Validate the transition (Rule 1)
+3. Check idempotency (Rule 2)
+4. Update `transactions.state` to the new state
+5. Insert the `transaction_state_log` record (Rule 3)
+6. Commit
+
+The lock must be held from step 1 through step 6. Releasing early — even between
+steps 4 and 5 — can produce a valid state update with no audit record.
 
 ### Rule 5: Gateway/Webhook Validation
 
 Before applying a webhook event:
-1. Validate the current state is compatible with the event
-2. Reject invalid transitions
-3. Log the rejection
+
+1. Verify the HMAC signature — reject unsigned or tampered payloads with
+   `HTTP 401` before the FSM is invoked
+2. Deduplicate on `gateway_event_id` — if this ID already exists in
+   `transaction_state_log`, return `HTTP 200` immediately without re-applying
+3. Validate the current state is compatible with the event (Rule 1)
+4. Apply the FSM transition
+5. On rejection, log with `status = REJECTED` and return `HTTP 422` so the
+   gateway does not silently swallow the failure
+
+Returning `HTTP 200` on a rejected transition tells the gateway delivery was
+successful and suppresses retries. Only return `200` for idempotent replays
+(step 2) and successful applications (step 4).
 
 ---
 
 ## 7. Invalid Transition Handling
 
+### Exception types
+
+Callers must receive a typed exception so they can decide whether to retry:
+
+| Exception | Meaning | Caller action |
+|---|---|---|
+| `TerminalStateException` | State is terminal; no transition is ever valid | Do not retry; escalate to ops |
+| `InvalidTransitionException` | Event is not valid for the current state | May retry after a state check |
+| `ConcurrentModificationException` | Lost the `SELECT FOR UPDATE` race | Retry with back-off |
+
+### Handling procedure
+
 If an invalid transition is attempted:
 
-1. Reject the operation immediately
-2. Log the rejected transition in audit logs
-3. Return an `InvalidStateTransitionException` error to the caller
+1. Reject the operation immediately — do not mutate state
+2. Log the attempt with `status = REJECTED` in `transaction_state_log`
+3. Throw the appropriate typed exception (see table above)
+4. For webhook callers, return `HTTP 422` with the rejection reason
 
-Example:
-```
-Cannot transition from REFUNDED to CAPTURED
-Current state: REFUNDED (terminal)
-Event: CAPTURE_SUCCESS
-```
+Example rejection log entry:
+transaction_id : txn_abc123
+from_state     : REFUNDED
+to_state       : null
+event          : CAPTURE_SUCCESS
+status         : REJECTED
+reason         : TerminalStateException — REFUNDED has no outgoing transitions
+timestamp      : 2025-05-05T10:32:00Z
+
 
 ---
 
