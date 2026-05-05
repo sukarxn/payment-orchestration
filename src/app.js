@@ -30,6 +30,7 @@ function createApp() {
   app.use('/webhooks', webhooksRouter);
   app.use('/gateways', auth, gatewaysRouter);
   app.use('/routing', auth, routingRouter);
+  app.use('/api/v1/routing', auth, routingRouter);
   app.use('/reconciliation', auth, reconciliationRouter);
   app.use('/analytics', auth, analyticsRouter);
 

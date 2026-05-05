@@ -3,6 +3,8 @@ const {
   InvalidStateTransitionError,
   TerminalStateError,
 } = require('../errors');
+const stateLogRepository = require('../repositories/state-log.repo');
+const transactionRepository = require('../repositories/transaction.repo');
 const { EVENTS } = require('./events');
 const { STATES, TERMINAL_STATES } = require('./states');
 const { TRANSITIONS } = require('./transitions');
@@ -41,53 +43,6 @@ function mapConcurrencyError(error) {
   return error;
 }
 
-async function insertStateLog(client, {
-  transactionId,
-  fromState,
-  toState,
-  event,
-  status,
-  actor,
-  gatewayReference,
-  gatewayResponse,
-  metadata,
-  idempotencyKey,
-  error,
-}) {
-  await client.query(
-    `INSERT INTO transaction_state_log (
-      transaction_id,
-      from_state,
-      to_state,
-      event,
-      gateway_reference,
-      gateway_response,
-      metadata,
-      created_by,
-      status,
-      actor,
-      error_code,
-      error_message,
-      idempotency_key
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-    [
-      transactionId,
-      fromState,
-      toState,
-      event,
-      gatewayReference || null,
-      gatewayResponse || null,
-      metadata || null,
-      actor || null,
-      status,
-      actor || null,
-      error?.code || null,
-      error?.message || null,
-      idempotencyKey || null,
-    ]
-  );
-}
-
 async function transitionTransaction(input) {
   const {
     transactionId,
@@ -104,10 +59,7 @@ async function transitionTransaction(input) {
   try {
     await client.query('BEGIN');
 
-    const transactionResult = await client.query(
-      'SELECT id, state FROM transactions WHERE id = $1 FOR UPDATE',
-      [transactionId]
-    );
+    const transactionResult = await transactionRepository.findByIdForUpdate(client, transactionId);
 
     if (transactionResult.rowCount === 0) {
       await client.query('ROLLBACK');
@@ -119,17 +71,11 @@ async function transitionTransaction(input) {
 
     const fromState = transactionResult.rows[0].state;
 
-    const existingLogResult = await client.query(
-      `SELECT from_state, to_state, event
-       FROM transaction_state_log
-       WHERE transaction_id = $1
-         AND from_state = $2
-         AND event = $3
-         AND status = 'APPLIED'
-       ORDER BY created_at ASC
-       LIMIT 1`,
-      [transactionId, fromState, event]
-    );
+    const existingLogResult = await stateLogRepository.findAppliedTransition(client, {
+      transactionId,
+      fromState,
+      event,
+    });
 
     if (existingLogResult.rowCount > 0) {
       await client.query('COMMIT');
@@ -137,8 +83,8 @@ async function transitionTransaction(input) {
       return {
         applied: false,
         idempotent: true,
-        fromState: existingLogResult.rows[0].from_state,
-        toState: existingLogResult.rows[0].to_state,
+        fromState: existingLogResult.rows[0].fromState,
+        toState: existingLogResult.rows[0].toState,
       };
     }
 
@@ -147,7 +93,7 @@ async function transitionTransaction(input) {
     if (!toState) {
       const transitionError = buildTransitionError(fromState, event);
 
-      await insertStateLog(client, {
+      await stateLogRepository.insert(client, {
         transactionId,
         fromState,
         toState: null,
@@ -165,12 +111,9 @@ async function transitionTransaction(input) {
       throw transitionError;
     }
 
-    await client.query(
-      'UPDATE transactions SET state = $1, updated_at = NOW() WHERE id = $2',
-      [toState, transactionId]
-    );
+    await transactionRepository.updateState(client, transactionId, toState);
 
-    await insertStateLog(client, {
+    await stateLogRepository.insert(client, {
       transactionId,
       fromState,
       toState,
