@@ -1,10 +1,25 @@
 const express = require('express');
 const GatewayRouter = require('../services/routing.service');
 const routingConfigRepository = require('../repositories/routing-config.repo');
+const pool = require('../config/database');
+const RoutingController = require('../controllers/routing.controller');
+const validate = require('../middleware/validate');
+const { routingConfigSchema } = require('../validation/gateway.schemas');
+const logger = require('../utils/logger');
 
 const router = express.Router();
 
-async function getConfigHandler(_req, res, next) {
+// Initialize controller
+const routingController = new RoutingController(pool, null);
+
+// Bind methods to preserve 'this' context
+const getRoutingConfig = routingController.getRoutingConfig.bind(routingController);
+const updateRoutingConfig = routingController.updateRoutingConfig.bind(routingController);
+
+/**
+ * Legacy handler - preserved for backward compatibility
+ */
+async function getLegacyConfigHandler(req, res, next) {
   try {
     const config = await routingConfigRepository.getConfig();
 
@@ -20,7 +35,7 @@ async function getConfigHandler(_req, res, next) {
   }
 }
 
-async function putConfigHandler(req, res, next) {
+async function putLegacyConfigHandler(req, res, next) {
   try {
     const weights = req.body?.weights;
 
@@ -43,9 +58,22 @@ async function putConfigHandler(req, res, next) {
   }
 }
 
-router.get('/config', getConfigHandler);
-router.put('/config', putConfigHandler);
+/**
+ * 17. GET /api/v1/routing/config
+ * Get current routing weights (A7.1 standard format)
+ */
+router.get('/', getRoutingConfig);
+// Backward compatibility
+router.get('/config', getLegacyConfigHandler);
+
+/**
+ * 18. PUT /api/v1/routing/config
+ * Update routing weights (A7.1 standard format)
+ */
+router.put('/', validate(routingConfigSchema, 'body'), updateRoutingConfig);
+// Backward compatibility
+router.put('/config', putLegacyConfigHandler);
 
 module.exports = router;
-module.exports.getConfigHandler = getConfigHandler;
-module.exports.putConfigHandler = putConfigHandler;
+module.exports.getConfigHandler = getLegacyConfigHandler;
+module.exports.putConfigHandler = putLegacyConfigHandler;

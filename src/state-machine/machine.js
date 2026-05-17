@@ -4,7 +4,7 @@ const {
   TerminalStateError,
 } = require('../errors');
 const stateLogRepository = require('../repositories/state-log.repo');
-const transactionRepository = require('../repositories/transaction.repo');
+const TransactionRepository = require('../repositories/transaction.repo');
 const { EVENTS } = require('./events');
 const { STATES, TERMINAL_STATES } = require('./states');
 const { TRANSITIONS } = require('./transitions');
@@ -13,6 +13,14 @@ const CONCURRENCY_ERROR_CODES = new Set(['40001', '40P01', '55P03']);
 
 function getPool() {
   return require('../config/database');
+}
+
+function getTransactionRepository() {
+  if (typeof TransactionRepository.findByIdForUpdate === 'function') {
+    return TransactionRepository;
+  }
+
+  return new TransactionRepository(getPool());
 }
 
 function isTerminalState(state) {
@@ -55,14 +63,20 @@ async function transitionTransaction(input) {
   } = input;
   const suppliedClient = input.client;
   const client = suppliedClient || await getPool().connect();
+  const manageTransaction = !suppliedClient;
 
   try {
-    await client.query('BEGIN');
+    if (manageTransaction) {
+      await client.query('BEGIN');
+    }
 
+    const transactionRepository = getTransactionRepository();
     const transactionResult = await transactionRepository.findByIdForUpdate(client, transactionId);
 
     if (transactionResult.rowCount === 0) {
-      await client.query('ROLLBACK');
+      if (manageTransaction) {
+        await client.query('ROLLBACK');
+      }
       throw new InvalidStateTransitionError(null, event, null, {
         transactionId,
         reason: 'Transaction not found',
@@ -78,7 +92,9 @@ async function transitionTransaction(input) {
     });
 
     if (existingLogResult.rowCount > 0) {
-      await client.query('COMMIT');
+      if (manageTransaction) {
+        await client.query('COMMIT');
+      }
 
       return {
         applied: false,
@@ -106,7 +122,9 @@ async function transitionTransaction(input) {
         idempotencyKey,
         error: transitionError,
       });
-      await client.query('COMMIT');
+      if (manageTransaction) {
+        await client.query('COMMIT');
+      }
 
       throw transitionError;
     }
@@ -126,7 +144,9 @@ async function transitionTransaction(input) {
       idempotencyKey,
     });
 
-    await client.query('COMMIT');
+    if (manageTransaction) {
+      await client.query('COMMIT');
+    }
 
     return {
       applied: true,
@@ -143,10 +163,12 @@ async function transitionTransaction(input) {
       throw error;
     }
 
-    try {
-      await client.query('ROLLBACK');
-    } catch (_) {
-      // Preserve the original failure for callers.
+    if (manageTransaction) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (_) {
+        // Preserve the original failure for callers.
+      }
     }
 
     throw mapConcurrencyError(error);

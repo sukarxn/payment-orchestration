@@ -1,0 +1,643 @@
+================================================================================
+PAYMENT ORCHESTRATION BACKEND - ARCHITECTURE BREAKDOWN
+================================================================================
+
+OVERVIEW
+--------
+The Payment Orchestration backend is a layered Node.js/Express application that 
+acts as a unified payment processing interface. It abstracts multiple payment 
+gateways (Stripe, PayU, Razorpay, UPI) behind a single API and ensures reliable,
+idempotent payment processing with deterministic state management.
+
+Core Principle: Separation of concerns across HTTP handling, business logic, 
+state transitions, and data access layers.
+
+================================================================================
+TECHNOLOGY STACK
+================================================================================
+
+Runtime & Framework:
+  - Node.js 20+
+  - Express.js (HTTP server and middleware)
+  - Nodemon (development)
+
+Persistence & Caching:
+  - PostgreSQL (transactional data store)
+  - pg (database driver with connection pooling)
+  - Redis (idempotency, coordination, caching)
+  - ioredis (Redis client)
+
+Authentication & Validation:
+  - JWT (jsonwebtoken)
+  - Joi (schema validation)
+  - API Key-based authentication
+
+Utilities & Observability:
+  - Pino (structured logging)
+  - node-cron (scheduled jobs)
+  - uuid (unique identifiers)
+  - CORS support
+
+Testing:
+  - Jest (unit and integration tests)
+  - Supertest (HTTP API testing)
+
+================================================================================
+LAYERED ARCHITECTURE
+================================================================================
+
+┌─────────────────────────────────────────────────────────────┐
+│                       API Layer (HTTP)                       │
+│  server.js (bootstrap), app.js (Express setup), routes/    │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+┌──────────────────────────▼──────────────────────────────────┐
+│                   Middleware Pipeline                        │
+│  Auth │ Request-ID │ Idempotency │ Rate-Limit │ Validation │
+│  Error-Handler │ Webhook-Signature                          │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+┌──────────────────────────▼──────────────────────────────────┐
+│                  Controller Layer                            │
+│  payment │ webhook │ gateway │ routing │ reconciliation    │
+│  health controller - HTTP request processing               │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+┌──────────────────────────▼──────────────────────────────────┐
+│                  Service Layer (Business Logic)             │
+│  Payment workflows │ Gateway routing │ Idempotency mgmt   │
+│  Webhook processing │ Reconciliation │ Health metrics     │
+│  Deduplication │ Event queuing                            │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+┌──────────────────────────▼──────────────────────────────────┐
+│               State Machine Layer                           │
+│  Transaction state transitions │ Audit logging            │
+│  Enforces valid payment lifecycle changes                 │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+┌─────────────┬────────────┴─────────────┬─────────────┐
+│             │                          │             │
+▼             ▼                          ▼             ▼
+Gateway      Repository                Utils          Models
+Adapters     Layer (SQL)                Layer         Layer
+
+
+LAYER DESCRIPTIONS:
+
+1. API & HTTP Layer
+   - server.js: Node.js HTTP server bootstrap with graceful shutdown
+   - app.js: Express app initialization, middleware registration, route mounting
+   - routes/: Route definitions mapping HTTP paths to controllers
+   - Handles HTTP protocol concerns only
+
+2. Middleware Pipeline
+   - auth.js: API Key and JWT validation
+   - request-id.js: Request tracking with unique IDs
+   - idempotency.js: Idempotency key management for deduplication
+   - rate-limiter.js: Rate limiting via Redis
+   - validate.js: Request body schema validation
+   - webhook-signature.js: Gateway webhook signature verification
+   - error-handler.js: Centralized error response formatting
+
+3. Controller Layer
+   - payment.controller.js: Payment creation and retrieval endpoints
+   - webhook.controller.js: Webhook reception and processing
+   - gateway.controller.js: Gateway status and configuration
+   - routing.controller.js: Routing rule management
+   - reconciliation.controller.js: Reconciliation trigger endpoints
+   - health.controller.js: System health status
+   - Responsibilities: Input validation, service orchestration, response formatting
+   - NO business logic or SQL queries
+
+4. Service Layer (Core Business Logic)
+   - idempotency.service.js: Idempotency key handling and cleanup
+   - idempotency-cleanup.service.js: Background cleanup of expired keys
+   - routing.service.js: Gateway selection based on routing rules
+   - gateway-health-metrics.service.js: Gateway availability monitoring
+   - webhook-signature-verifier.service.js: Webhook signature validation
+   - webhook-dedup.service.js: Webhook deduplication logic
+   - webhook-queue.service.js: Webhook event queuing
+   - webhook-event-processor.js: Webhook event handling and state updates
+   - reconciliation-engine.service.js: Payment state reconciliation
+   - Responsibilities: Payment workflows, routing logic, event processing
+
+5. State Machine Layer (Deterministic State Transitions)
+   - state-machine/ directory: Transaction state transition enforcement
+   - Enforces valid payment lifecycle: PENDING → AUTHORIZED → SETTLED/FAILED
+   - Audit log entry creation for every state change
+   - Prevents illegal state transitions
+   - Is the source of truth for transaction status
+
+6. Gateway Adapter Layer (Payment Provider Integration)
+   - base.gateway.js: Abstract base class defining gateway interface
+   - stripe.gateway.js: Stripe payment integration
+   - razorpay.gateway.js: Razorpay payment integration
+   - payu.gateway.js: PayU payment integration
+   - upi.gateway.js: UPI payment integration
+   - mock.gateway.js: Mock gateway for testing
+   - circuit-breaker.js: Circuit breaker pattern for fault tolerance
+   - Isolation: Each provider behind a unified interface
+   - Prevents provider-specific code from leaking into services
+
+7. Repository Layer (Data Access)
+   - transaction.repo.js: Payment transaction CRUD operations
+   - state-log.repo.js: Transaction state audit trail queries
+   - idempotency.repo.js: Idempotency key storage
+   - webhook-dedup.repo.js: Processed webhook event tracking
+   - gateway-metrics.repo.js: Gateway health metrics storage
+   - routing-config.repo.js: Routing rules and configuration
+   - Responsibilities: SQL queries, database transactions, data persistence
+   - No business decisions; pure data access
+
+8. Utils & Infrastructure
+   - logger.js: Structured logging via Pino
+   - crypto.js: Cryptographic operations (hashing, encryption)
+   - amount.js: Currency and amount conversions
+   - gateway-error-translator.js: Gateway error to app error mapping
+   - pii-sanitizer.js: Sensitive data redaction for logs
+   - error-usage-guide.js: Error handling patterns
+
+9. Models
+   - Transaction: Payment transaction entity
+   - TransactionStateLog: Audit trail of state transitions
+   - IdempotencyKey: Request deduplication tracking
+   - GatewayRoute: Routing rules
+   - GatewayMetrics: Gateway health information
+   - ProcessedWebhookEvent: Webhook deduplication tracking
+
+10. Jobs (Background Tasks)
+    - idempotency-cleanup.js: Scheduled cleanup of expired idempotency keys
+
+================================================================================
+DATA FLOW PATTERNS
+================================================================================
+
+PAYMENT REQUEST FLOW:
+  1. Client sends POST /api/v1/payments with payment details
+  2. Middleware: Assigns request-id, validates API key, checks rate limit
+  3. Middleware: Idempotency check (returns cached response if duplicate)
+  4. Controller: Validates request schema using Joi
+  5. Service: Applies business rules, selects gateway via routing rules
+  6. State Machine: Validates state transition to AUTHORIZED
+  7. Gateway Adapter: Executes provider-specific payment API call
+  8. Repository: Persists transaction and state log entry to PostgreSQL
+  9. Response: Returns normalized payment response
+  10. Redis: Stores idempotency key for future deduplication
+
+WEBHOOK FLOW:
+  1. Payment gateway sends webhook to POST /api/v1/webhooks
+  2. Middleware: Verifies gateway webhook signature
+  3. Controller: Receives webhook event
+  4. Service: Deduplicates using processed event tracking
+  5. Service: Parses webhook to extract payment status
+  6. State Machine: Validates transition (e.g., AUTHORIZED → SETTLED)
+  7. Repository: Persists transaction update and state log
+  8. Response: Returns 200 OK to gateway
+  9. Post-processing: Marks webhook as processed in dedup cache
+
+RECONCILIATION FLOW:
+  1. Scheduled job or manual trigger calls reconciliation endpoint
+  2. Service: Queries all incomplete transactions from database
+  3. Service: For each transaction, queries current state from gateway
+  4. Comparison: Detects mismatches between local and gateway state
+  5. State Machine: Applies corrections through valid transitions
+  6. Repository: Records reconciliation activity and updates transactions
+  7. Metrics: Updates gateway health metrics based on discrepancies
+
+CIRCUIT BREAKER FLOW:
+  1. Gateway adapter makes API call to payment provider
+  2. Circuit Breaker: Tracks failures and response times
+  3. On threshold breach: Opens circuit (fails fast without API call)
+  4. Fallback: Routes to secondary gateway or returns error
+  5. Recovery: Attempts reset after cooldown period
+
+================================================================================
+KEY DESIGN PATTERNS
+================================================================================
+
+1. LAYERED ARCHITECTURE
+   - Strict separation of concerns
+   - Each layer has single responsibility
+   - Changes in one layer don't cascade to others
+
+2. DEPENDENCY INJECTION
+   - Services receive dependencies (repos, gateways) as parameters
+   - Enables easy testing and mocking
+   - Facilitates switching implementations
+
+3. REPOSITORY PATTERN
+   - All database access through repositories
+   - SQL queries isolated from business logic
+   - Enables database abstraction
+
+4. STATE MACHINE PATTERN
+   - Enforces valid transaction state transitions
+   - Single source of truth for transaction status
+   - Audit log tracks all transitions
+
+5. ADAPTER PATTERN
+   - Gateway interface abstracts provider-specific implementations
+   - Easily add new payment providers
+   - Provider errors mapped to common error hierarchy
+
+6. IDEMPOTENCY PATTERN
+   - Prevents duplicate charges from retried requests
+   - Request/response cached by idempotency key
+   - Critical for payment safety
+
+7. CIRCUIT BREAKER PATTERN
+   - Protects system from cascading gateway failures
+   - Opens on threshold breach, fails fast
+   - Enables fallback to secondary providers
+
+8. DECORATOR PATTERN
+   - Middleware functions wrap request handling
+   - Cleanly layers cross-cutting concerns
+   - Easy to add/remove middleware
+
+================================================================================
+DIRECTORY STRUCTURE
+================================================================================
+
+src/
+├── server.js                    # HTTP server entry point, graceful shutdown
+├── app.js                       # Express app setup, middleware, routes
+├── config/                      # Configuration and infrastructure
+│   ├── index.js                # Environment validation and config export
+│   ├── database.js             # PostgreSQL connection pool
+│   └── redis.js                # Redis client initialization
+├── controllers/                 # HTTP request handlers
+│   ├── payment.controller.js
+│   ├── webhook.controller.js
+│   ├── gateway.controller.js
+│   ├── routing.controller.js
+│   ├── reconciliation.controller.js
+│   └── health.controller.js
+├── services/                    # Business logic and workflows
+│   ├── idempotency.service.js
+│   ├── routing.service.js
+│   ├── gateway-health-metrics.service.js
+│   ├── webhook-signature-verifier.service.js
+│   ├── webhook-dedup.service.js
+│   ├── webhook-queue.service.js
+│   ├── webhook-event-processor.js
+│   ├── reconciliation-engine.service.js
+│   └── idempotency-cleanup.service.js
+├── gateways/                    # Payment provider adapters
+│   ├── base.gateway.js         # Abstract gateway interface
+│   ├── stripe.gateway.js
+│   ├── razorpay.gateway.js
+│   ├── payu.gateway.js
+│   ├── upi.gateway.js
+│   ├── mock.gateway.js
+│   └── circuit-breaker.js
+├── repositories/                # Data access layer
+│   ├── transaction.repo.js
+│   ├── state-log.repo.js
+│   ├── idempotency.repo.js
+│   ├── webhook-dedup.repo.js
+│   ├── gateway-metrics.repo.js
+│   └── routing-config.repo.js
+├── state-machine/              # Transaction state transitions
+│   └── [state transition logic]
+├── middleware/                 # Express middleware
+│   ├── auth.js
+│   ├── request-id.js
+│   ├── idempotency.js
+│   ├── rate-limiter.js
+│   ├── validate.js
+│   ├── webhook-signature.js
+│   └── error-handler.js
+├── routes/                     # Route definitions
+│   └── [route handlers]
+├── models/                     # Data models and entities
+│   └── [model definitions]
+├── errors/                     # Error hierarchy
+│   └── [custom error classes]
+├── utils/                      # Utility functions
+│   ├── logger.js
+│   ├── crypto.js
+│   ├── amount.js
+│   ├── gateway-error-translator.js
+│   ├── pii-sanitizer.js
+│   └── error-usage-guide.js
+├── jobs/                       # Background jobs
+│   └── idempotency-cleanup.js
+└── validation/                 # Input validation schemas
+    └── [Joi schemas]
+
+================================================================================
+KEY ENDPOINTS
+================================================================================
+
+PAYMENT MANAGEMENT:
+  POST   /api/v1/payments              Create a new payment
+  GET    /api/v1/payments/:id          Retrieve payment details
+  GET    /api/v1/payments              List payments (with filters)
+
+WEBHOOK HANDLING:
+  POST   /api/v1/webhooks              Receive payment gateway webhooks
+
+GATEWAY MANAGEMENT:
+  GET    /api/v1/gateways              List configured gateways
+  GET    /api/v1/gateways/:id/status   Gateway health status
+  POST   /api/v1/gateways/:id/config   Update gateway configuration
+
+ROUTING CONFIGURATION:
+  GET    /api/v1/routing               List routing rules
+  POST   /api/v1/routing               Create routing rule
+  PUT    /api/v1/routing/:id           Update routing rule
+
+RECONCILIATION:
+  POST   /api/v1/reconciliation        Trigger reconciliation
+  GET    /api/v1/reconciliation        List reconciliation history
+
+SYSTEM HEALTH:
+  GET    /api/v1/health                System and dependency health
+
+All endpoints require:
+  - X-API-Key header for authentication (except health)
+  - Optional: Idempotency-Key header for idempotent operations
+
+================================================================================
+DATABASE SCHEMA (SIMPLIFIED)
+================================================================================
+
+transactions
+  - id (UUID, PK)
+  - merchant_id
+  - amount
+  - currency
+  - status (PENDING, AUTHORIZED, SETTLED, FAILED, etc.)
+  - gateway_id
+  - gateway_transaction_id
+  - created_at
+  - updated_at
+
+transaction_state_log
+  - id (UUID, PK)
+  - transaction_id (FK)
+  - from_state
+  - to_state
+  - reason
+  - timestamp
+  - user_id (audit trail)
+
+idempotency_keys
+  - key (UUID, PK)
+  - request_hash
+  - response (cached JSON)
+  - created_at
+  - expires_at
+
+gateway_routes
+  - id (UUID, PK)
+  - priority
+  - payment_method
+  - gateway_id
+  - routing_rules (JSON)
+  - active
+
+gateway_config
+  - gateway_id (PK)
+  - api_key (encrypted)
+  - webhook_secret (encrypted)
+  - base_url
+  - timeout_ms
+
+gateway_health_metrics
+  - id (UUID, PK)
+  - gateway_id
+  - status (HEALTHY, DEGRADED, DOWN)
+  - success_rate
+  - avg_response_time
+  - last_check_at
+
+processed_webhook_events
+  - id (UUID, PK)
+  - gateway_id
+  - event_id
+  - transaction_id
+  - event_type
+  - processed_at
+
+reconciliation_log
+  - id (UUID, PK)
+  - transaction_id
+  - local_status
+  - gateway_status
+  - action_taken
+  - reconciled_at
+
+refunds
+  - id (UUID, PK)
+  - transaction_id
+  - amount
+  - status
+  - gateway_refund_id
+  - created_at
+
+================================================================================
+SECURITY CONSIDERATIONS
+================================================================================
+
+AUTHENTICATION:
+  - API Key header (X-API-Key) for service-to-service
+  - JWT tokens for user requests
+  - Rate limiting per API key
+
+IDEMPOTENCY:
+  - Duplicate request detection via Idempotency-Key
+  - Prevents accidental double-charging
+
+DATA PROTECTION:
+  - Sensitive data (API keys, secrets) encrypted at rest
+  - PII sanitization in logs
+  - No credit card storage (PCI-DSS compliant)
+
+WEBHOOK SECURITY:
+  - Gateway signature verification
+  - Timestamp validation to prevent replay attacks
+  - Webhook deduplication to prevent reprocessing
+
+ERROR HANDLING:
+  - Generic error responses (no internal details leaked)
+  - Detailed logging for debugging
+  - Error codes for client error handling
+
+================================================================================
+TESTING STRATEGY
+================================================================================
+
+UNIT TESTS:
+  - Service business logic isolated tests
+  - Gateway adapter tests with mocks
+  - Utility function tests
+  - Repository query tests with test fixtures
+
+INTEGRATION TESTS:
+  - Multi-layer workflows (service + repo)
+  - State machine transitions
+  - Database transaction handling
+
+END-TO-END TESTS:
+  - Full API request/response cycles
+  - Webhook processing workflows
+  - Error scenarios and edge cases
+  - Idempotency verification
+
+MOCK IMPLEMENTATIONS:
+  - mock.gateway.js: In-memory payment gateway simulator
+  - Test fixtures: Known payment states and responses
+  - Database fixtures: Seed data for consistent tests
+
+Test Coverage: Entire payment workflow with edge cases
+
+================================================================================
+PERFORMANCE OPTIMIZATIONS
+================================================================================
+
+CACHING:
+  - Redis idempotency key caching (prevents duplicate processing)
+  - Gateway configuration caching
+  - Routing rules caching
+
+CONNECTION POOLING:
+  - PostgreSQL connection pool reduces overhead
+  - Configurable pool size based on load
+
+INDEXING:
+  - Database indexes on frequently queried fields
+  - Composite indexes on common filter combinations
+
+ASYNC PROCESSING:
+  - Webhook queuing allows non-blocking processing
+  - Background reconciliation jobs
+  - Scheduled idempotency key cleanup
+
+RATE LIMITING:
+  - Protects APIs from abuse
+  - Per-API-key rate limits
+  - Redis-backed for distributed systems
+
+CIRCUIT BREAKER:
+  - Fast-fail on gateway outages
+  - Reduces cascading failures
+  - Enables fallback to secondary providers
+
+================================================================================
+DEPLOYMENT & CONFIGURATION
+================================================================================
+
+ENVIRONMENT VARIABLES:
+  - NODE_ENV (development/production)
+  - DATABASE_URL (PostgreSQL connection string)
+  - REDIS_URL (Redis connection string)
+  - API_KEYS (list of valid API keys)
+  - GATEWAY_API_KEYS (credentials for each payment provider)
+  - JWT_SECRET (for token signing)
+  - PORT (HTTP server port, default 3000)
+  - LOG_LEVEL (pino log level)
+
+STARTUP PROCESS:
+  1. Load and validate environment variables
+  2. Initialize database connection pool
+  3. Initialize Redis connection
+  4. Load routing rules from database
+  5. Start background jobs (idempotency cleanup, reconciliation)
+  6. Start Express HTTP server
+
+GRACEFUL SHUTDOWN:
+  1. Stop accepting new requests
+  2. Wait for in-flight requests to complete
+  3. Close database connections
+  4. Close Redis connections
+  5. Exit process
+
+================================================================================
+MONITORING & OBSERVABILITY
+================================================================================
+
+LOGGING:
+  - Structured logs via Pino (JSON format)
+  - Request ID tracking across logs
+  - PII sanitization in logs
+  - Configurable log levels
+
+METRICS:
+  - Gateway health metrics (success rate, response time)
+  - Request latency tracking
+  - Error rate monitoring
+  - Database pool utilization
+
+HEALTH CHECKS:
+  - Database connectivity check
+  - Redis connectivity check
+  - Gateway health status polling
+  - Circuit breaker status
+
+AUDIT TRAILS:
+  - Transaction state log captures all changes
+  - Webhook processing log
+  - Reconciliation activity log
+  - API request/response logging
+
+================================================================================
+ERROR HANDLING HIERARCHY
+================================================================================
+
+CUSTOM ERROR CLASSES:
+  - ValidationError: Invalid request data
+  - AuthenticationError: API key/JWT validation failed
+  - AuthorizationError: User lacks permissions
+  - GatewayError: Payment provider error
+  - IdempotencyError: Idempotency key conflict
+  - StateTransitionError: Invalid state change attempted
+  - DatabaseError: Query execution failure
+  - NetworkError: External service connectivity issue
+  - ConfigurationError: Missing or invalid config
+  - InternalServerError: Unexpected error
+
+ERROR TRANSLATION:
+  - Gateway errors mapped to app errors via translator
+  - Provider-specific error codes normalized
+  - Enables consistent error handling
+
+ERROR RESPONSES:
+  - Standard error format: {code, message, details}
+  - No internal stack traces in production
+  - Client-friendly error descriptions
+
+================================================================================
+FUTURE EXTENSIONS
+================================================================================
+
+MULTI-TENANCY:
+  - Add tenant_id to transactions and routes
+  - Isolate data by tenant
+  - Per-tenant rate limits and quotas
+
+ADVANCED ROUTING:
+  - Machine learning-based gateway selection
+  - A/B testing support for different gateways
+  - Cost optimization routing
+
+WEBHOOK ENHANCEMENTS:
+  - Webhook retry logic with exponential backoff
+  - Webhook delivery status tracking
+  - Customer webhook subscriptions
+
+PAYMENT METHODS:
+  - Card tokenization and recurring payments
+  - Alternative payment methods (e-wallets, bank transfers)
+  - Digital wallet integration
+
+COMPLIANCE:
+  - PCI-DSS compliance enhancements
+  - GDPR data deletion workflows
+  - Transaction export and reporting
+
+================================================================================
+END OF ARCHITECTURE BREAKDOWN
+================================================================================

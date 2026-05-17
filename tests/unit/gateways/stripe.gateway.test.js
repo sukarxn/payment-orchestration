@@ -44,9 +44,12 @@ describe('StripeAdapter', () => {
       adapter.refund({ transactionId: 'txn-2' }, { scenario: 'rate_limit' })
     ).rejects.toMatchObject({
       details: expect.objectContaining({
-        operation: 'refund',
-        scenario: 'rate_limit',
-        retryable: true,
+        gateway: 'stripe',
+        gateway_error_description: expect.objectContaining({
+          operation: 'refund',
+          scenario: 'rate_limit',
+          retryable: true,
+        }),
       }),
     });
   });

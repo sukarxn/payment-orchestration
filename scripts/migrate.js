@@ -13,10 +13,10 @@ const pool = new Pool({
 
 async function migrate() {
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS _prisma_migrations (
+    CREATE TABLE IF NOT EXISTS _schema_migrations (
       id SERIAL PRIMARY KEY,
-      checksum VARCHAR(64) NOT NULL,
-      finished_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      name VARCHAR(255) NOT NULL UNIQUE,
+      executed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
   `);
 
@@ -26,9 +26,27 @@ async function migrate() {
     .sort();
 
   for (const file of files) {
+    // Check if migration has already been run
+    const result = await pool.query(
+      'SELECT * FROM _schema_migrations WHERE name = $1',
+      [file]
+    );
+
+    if (result.rows.length > 0) {
+      console.log(`⊘ ${file} (already run)`);
+      continue;
+    }
+
     const sql = fs.readFileSync(path.join(migrationDir, file), 'utf8');
     try {
       await pool.query(sql);
+      
+      // Record migration as executed
+      await pool.query(
+        'INSERT INTO _schema_migrations (name) VALUES ($1)',
+        [file]
+      );
+      
       console.log(`✓ ${file}`);
     } catch (err) {
       console.error(`✗ ${file}:`, err.message);

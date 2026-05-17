@@ -41,8 +41,7 @@ CREATE INDEX IF NOT EXISTS idx_idempotency_expires ON idempotency_keys(expires_a
 WHERE status != 'COMPLETED';
 
 -- Create additional indexes for common query patterns
-CREATE INDEX IF NOT EXISTS idx_idempotency_status ON idempotency_keys(status)
-WHERE expires_at > NOW();
+CREATE INDEX IF NOT EXISTS idx_idempotency_status ON idempotency_keys(status);
 
 -- Add comment for documentation
 COMMENT ON TABLE idempotency_keys IS 

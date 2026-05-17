@@ -46,9 +46,12 @@ describe('PayUAdapter', () => {
     await jest.advanceTimersByTimeAsync(1);
     await expect(promise).rejects.toMatchObject({
       details: expect.objectContaining({
-        operation: 'authorize',
-        scenario: 'timeout',
-        statusCode: 504,
+        gateway: 'payu',
+        gateway_error_description: expect.objectContaining({
+          operation: 'authorize',
+          scenario: 'timeout',
+          statusCode: 504,
+        }),
       }),
     });
 

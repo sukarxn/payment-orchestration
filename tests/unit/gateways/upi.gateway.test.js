@@ -47,9 +47,12 @@ describe('UPIAdapter', () => {
       adapter.verify({ transactionId: 'txn-4' }, { scenario: 'rate_limit' })
     ).rejects.toMatchObject({
       details: expect.objectContaining({
-        operation: 'verify',
-        scenario: 'rate_limit',
-        statusCode: 429,
+        gateway: 'upi',
+        gateway_error_description: expect.objectContaining({
+          operation: 'verify',
+          scenario: 'rate_limit',
+          statusCode: 429,
+        }),
       }),
     });
   });

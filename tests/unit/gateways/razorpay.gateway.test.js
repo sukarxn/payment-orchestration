@@ -88,9 +88,12 @@ describe('RazorpayAdapter', () => {
       adapter.refund({ transactionId: 'txn-1' }, { scenario: 'rate_limit' })
     ).rejects.toMatchObject({
       details: expect.objectContaining({
-        operation: 'refund',
-        scenario: 'rate_limit',
-        statusCode: 429,
+        gateway: 'razorpay',
+        gateway_error_description: expect.objectContaining({
+          operation: 'refund',
+          scenario: 'rate_limit',
+          statusCode: 429,
+        }),
       }),
     });
   });

@@ -1,0 +1,1795 @@
+================================================================================
+PAYMENT ORCHESTRATION FRONTEND - COMPLETE CREATION SPECIFICATION
+================================================================================
+Version: 1.0
+Date: 14 May 2026
+Purpose: End-to-end guide for building the frontend application
+================================================================================
+
+TABLE OF CONTENTS
+================================================================================
+1. Project Overview
+2. Tech Stack & Dependencies
+3. Project Setup & Installation
+4. Folder Structure
+5. Core Service Layer (API Integration)
+6. State Management Architecture
+7. Component Structure & Implementation
+8. Routing Configuration
+9. Authentication & Security
+10. Complete API Endpoints Reference
+11. Feature Implementation Details
+12. Error Handling & Validation
+13. Testing Strategy
+14. Deployment & Environment Configuration
+
+================================================================================
+1. PROJECT OVERVIEW
+================================================================================
+
+OBJECTIVE:
+Build a React-based frontend application for the Payment Orchestration Platform
+that manages payments, gateways, routing, analytics, reconciliation, and webhooks.
+
+TARGET USERS:
+- Merchants: Create and manage payments
+- Admins: Configure gateways, routing, view analytics
+- Operators: Monitor system health, run reconciliation
+
+KEY FEATURES:
+- Payment creation and management
+- Payment state tracking
+- Refund processing
+- Gateway health monitoring
+- Load balancing configuration
+- Analytics dashboards
+- Reconciliation management
+- System health checks
+
+BACKEND CONNECTION:
+- Base URL: http://localhost:3000/api/v1 (development)
+- Authentication: X-API-Key header
+- CORS: Enabled for localhost:5173
+- Response Format: JSON with { success, data, requestId }
+- Error Format: { success: false, error: { code, message, details }, requestId }
+
+================================================================================
+2. TECH STACK & DEPENDENCIES
+================================================================================
+
+CORE FRAMEWORK:
+- React 18+ (latest version)
+- React Router v6+ (routing)
+- Vite 4+ (build tool & dev server)
+
+STATE MANAGEMENT:
+- Zustand or Redux Toolkit (choose one)
+  * Zustand: Simpler, lightweight (recommended for this app)
+  * Redux: More complex, better for very large apps
+
+HTTP CLIENT:
+- Fetch API (built-in, recommended)
+- OR Axios (alternative, more features)
+
+UI FRAMEWORK:
+- Tailwind CSS 3+ (styling)
+- Headless UI / Radix UI (accessible components)
+
+UTILITIES:
+- date-fns (date formatting)
+- react-hot-toast (notifications)
+- react-icons (icon library)
+- axios or fetch-interceptors (API interceptors)
+
+DEV DEPENDENCIES:
+- ESLint (code linting)
+- Prettier (code formatting)
+- Vitest (unit testing)
+- React Testing Library (component testing)
+- Mock Service Worker (API mocking)
+
+PACKAGE.JSON SCRIPTS:
+```
+{
+  "name": "payment-orchestration-frontend",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint src --ext .js,.jsx",
+    "format": "prettier --write \"src/**/*.{js,jsx,css}\"",
+    "test": "vitest",
+    "test:ui": "vitest --ui"
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-router-dom": "^6.10.0",
+    "zustand": "^4.3.7",
+    "axios": "^1.4.0",
+    "date-fns": "^2.30.0",
+    "react-hot-toast": "^2.4.0",
+    "react-icons": "^4.8.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.0.0",
+    "vite": "^4.3.0",
+    "tailwindcss": "^3.3.0",
+    "postcss": "^8.4.0",
+    "autoprefixer": "^10.4.0",
+    "eslint": "^8.40.0",
+    "prettier": "^2.8.0",
+    "vitest": "^0.33.0",
+    "@testing-library/react": "^14.0.0"
+  }
+}
+```
+
+INSTALLATION COMMAND:
+```
+npm install
+npm install -D tailwindcss postcss autoprefixer
+npx tailwindcss init -p
+```
+
+================================================================================
+3. PROJECT SETUP & INSTALLATION
+================================================================================
+
+STEP 1: INITIALIZE PROJECT
+```
+cd /Users/gulatisukaran/Developer/payment-orchestration
+npm create vite@latest frontend -- --template react
+cd frontend
+npm install
+```
+
+STEP 2: INSTALL DEPENDENCIES
+```
+npm install axios zustand date-fns react-hot-toast react-icons
+npm install -D tailwindcss postcss autoprefixer eslint prettier
+npx tailwindcss init -p
+```
+
+STEP 3: CONFIGURE VITE (vite.config.js)
+```javascript
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    port: 5173,
+    strictPort: false,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:3000',
+        changeOrigin: true
+      }
+    }
+  },
+  build: {
+    outDir: 'dist',
+    sourcemap: true
+  }
+})
+```
+
+STEP 4: CONFIGURE TAILWIND (tailwind.config.js)
+```javascript
+export default {
+  content: [
+    "./index.html",
+    "./src/**/*.{js,jsx,ts,tsx}",
+  ],
+  theme: {
+    extend: {},
+  },
+  plugins: [],
+}
+```
+
+STEP 5: CONFIGURE POSTCSS (postcss.config.js)
+```javascript
+export default {
+  plugins: {
+    tailwindcss: {},
+    autoprefixer: {},
+  },
+}
+```
+
+STEP 6: CREATE ENVIRONMENT FILES
+```
+Create .env.example:
+VITE_API_BASE_URL=http://localhost:3000/api/v1
+VITE_API_KEY=your_api_key_here
+
+Create .env.development:
+VITE_API_BASE_URL=http://localhost:3000/api/v1
+VITE_API_KEY=dev_key_12345
+
+Create .env.production:
+VITE_API_BASE_URL=https://api.payment-orchestration.example.com/api/v1
+VITE_API_KEY=prod_key_xxxxx
+```
+
+STEP 7: VERIFY SETUP
+```
+npm run dev
+# Should start on http://localhost:5173
+```
+
+================================================================================
+4. FOLDER STRUCTURE
+================================================================================
+
+frontend/
+├── public/
+│   └── favicon.ico
+├── src/
+│   ├── api/
+│   │   ├── client.js                    # HTTP client setup
+│   │   ├── paymentAPI.js                # Payment endpoints
+│   │   ├── gatewayAPI.js                # Gateway endpoints
+│   │   ├── routingAPI.js                # Routing endpoints
+│   │   ├── analyticsAPI.js              # Analytics endpoints
+│   │   ├── reconciliationAPI.js         # Reconciliation endpoints
+│   │   ├── webhookAPI.js                # Webhook endpoints
+│   │   └── healthAPI.js                 # Health check
+│   │
+│   ├── store/
+│   │   ├── index.js                     # Zustand store exports
+│   │   ├── paymentStore.js              # Payment state
+│   │   ├── gatewayStore.js              # Gateway state
+│   │   ├── routingStore.js              # Routing state
+│   │   ├── analyticsStore.js            # Analytics state
+│   │   ├── authStore.js                 # Auth state
+│   │   └── uiStore.js                   # UI state (notifications, modals)
+│   │
+│   ├── components/
+│   │   ├── Payments/
+│   │   │   ├── PaymentForm.jsx          # Create payment form
+│   │   │   ├── PaymentDetails.jsx       # Display payment info
+│   │   │   ├── PaymentCard.jsx          # Payment list item card
+│   │   │   ├── PaymentTimeline.jsx      # State transitions
+│   │   │   ├── RefundModal.jsx          # Refund form modal
+│   │   │   ├── CaptureModal.jsx         # Capture payment modal
+│   │   │   └── PaymentList.jsx          # Payments grid/table
+│   │   │
+│   │   ├── Gateways/
+│   │   │   ├── GatewayList.jsx          # List all gateways
+│   │   │   ├── GatewayCard.jsx          # Gateway info card
+│   │   │   ├── GatewayHealth.jsx        # Health status display
+│   │   │   ├── GatewayMetrics.jsx       # Performance metrics
+│   │   │   ├── GatewayConfig.jsx        # Configuration form
+│   │   │   └── GatewayMonitor.jsx       # Real-time monitoring
+│   │   │
+│   │   ├── Routing/
+│   │   │   ├── RoutingConfig.jsx        # Routing weights form
+│   │   │   ├── RoutingWeightSlider.jsx  # Weight adjustment UI
+│   │   │   └── RoutingPreview.jsx       # Load distribution preview
+│   │   │
+│   │   ├── Analytics/
+│   │   │   ├── Dashboard.jsx            # Main analytics dashboard
+│   │   │   ├── SuccessRateChart.jsx     # Success rate visualization
+│   │   │   ├── VolumeChart.jsx          # Transaction volume chart
+│   │   │   ├── GatewayComparison.jsx    # Gateway performance comparison
+│   │   │   └── PeriodSelector.jsx       # Time period selection
+│   │   │
+│   │   ├── Reconciliation/
+│   │   │   ├── ReconciliationForm.jsx   # Trigger reconciliation
+│   │   │   ├── ReconciliationReport.jsx # Report display
+│   │   │   ├── DiscrepancyList.jsx      # Mismatches display
+│   │   │   └── ReconciliationStatus.jsx # Current status
+│   │   │
+│   │   ├── Common/
+│   │   │   ├── Layout.jsx               # Main layout wrapper
+│   │   │   ├── Navbar.jsx               # Navigation bar
+│   │   │   ├── Sidebar.jsx              # Sidebar navigation
+│   │   │   ├── LoadingSpinner.jsx       # Loading indicator
+│   │   │   ├── ErrorBoundary.jsx        # Error boundary
+│   │   │   ├── Modal.jsx                # Generic modal
+│   │   │   ├── Badge.jsx                # Status badge
+│   │   │   ├── Button.jsx               # Custom button
+│   │   │   └── Table.jsx                # Data table component
+│   │   │
+│   │   └── Auth/
+│   │       ├── LoginForm.jsx            # API key login
+│   │       └── PrivateRoute.jsx         # Protected routes
+│   │
+│   ├── pages/
+│   │   ├── Dashboard.jsx                # Home/dashboard page
+│   │   ├── Payments.jsx                 # Payments management page
+│   │   ├── PaymentDetail.jsx            # Single payment detail
+│   │   ├── Gateways.jsx                 # Gateway management page
+│   │   ├── Routing.jsx                  # Routing configuration page
+│   │   ├── Analytics.jsx                # Analytics dashboard
+│   │   ├── Reconciliation.jsx           # Reconciliation page
+│   │   ├── Admin.jsx                    # Admin panel
+│   │   ├── Login.jsx                    # Login page
+│   │   ├── NotFound.jsx                 # 404 page
+│   │   └── Unauthorized.jsx             # 401 page
+│   │
+│   ├── hooks/
+│   │   ├── usePayment.js                # Payment operations hook
+│   │   ├── useGateway.js                # Gateway operations hook
+│   │   ├── useRouting.js                # Routing operations hook
+│   │   ├── useAnalytics.js              # Analytics data hook
+│   │   ├── useAuth.js                   # Authentication hook
+│   │   ├── useFetch.js                  # Generic fetch hook
+│   │   └── useDebounce.js               # Debounce hook
+│   │
+│   ├── utils/
+│   │   ├── formatters.js                # Amount formatting (paise→INR)
+│   │   ├── validators.js                # Form validation
+│   │   ├── constants.js                 # App constants
+│   │   ├── errorHandler.js              # Error parsing
+│   │   ├── dateUtils.js                 # Date formatting
+│   │   ├── apiErrorMap.js               # API error to UI messages
+│   │   └── localStorage.js              # Local storage helpers
+│   │
+│   ├── styles/
+│   │   ├── index.css                    # Global styles (Tailwind imports)
+│   │   ├── variables.css                # CSS variables
+│   │   └── animations.css               # Custom animations
+│   │
+│   ├── App.jsx                          # Main app component
+│   ├── main.jsx                         # Entry point
+│   └── config.js                        # App configuration
+│
+├── .env.example
+├── .env.development
+├── .env.production
+├── .eslintrc.cjs
+├── .prettierrc
+├── index.html
+├── vite.config.js
+├── tailwind.config.js
+├── postcss.config.js
+├── package.json
+├── package-lock.json
+└── README.md
+
+================================================================================
+5. CORE SERVICE LAYER (API INTEGRATION)
+================================================================================
+
+FILE: src/api/client.js
+PURPOSE: HTTP client setup with interceptors
+
+```javascript
+import axios from 'axios';
+
+const client = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL,
+  timeout: 10000,
+  headers: {
+    'Content-Type': 'application/json'
+  }
+});
+
+// Request interceptor: Add API key
+client.interceptors.request.use((config) => {
+  const apiKey = localStorage.getItem('X-API-Key');
+  if (apiKey) {
+    config.headers['X-API-Key'] = apiKey;
+  }
+  return config;
+});
+
+// Response interceptor: Handle errors globally
+client.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      // Redirect to login
+      window.location.href = '/login';
+    }
+    return Promise.reject(error);
+  }
+);
+
+export default client;
+```
+
+FILE: src/api/paymentAPI.js
+PURPOSE: Payment endpoints
+
+```javascript
+import client from './client';
+
+const paymentAPI = {
+  // Create new payment
+  async createPayment(payload) {
+    const response = await client.post('/payments', payload);
+    return response.data;
+  },
+
+  // Get payment by ID
+  async getPaymentById(id) {
+    const response = await client.get(`/payments/${id}`);
+    return response.data;
+  },
+
+  // Get payment by merchant order ID
+  async getPaymentByMerchantOrderId(merchantOrderId) {
+    const response = await client.get(`/payments?merchant_order_id=${merchantOrderId}`);
+    return response.data;
+  },
+
+  // Capture authorized payment
+  async capturePayment(id, amountPaise = null) {
+    const payload = amountPaise ? { amountPaise } : {};
+    const response = await client.post(`/payments/${id}/capture`, payload);
+    return response.data;
+  },
+
+  // Void authorized payment
+  async voidPayment(id, reason = '') {
+    const payload = { reason };
+    const response = await client.post(`/payments/${id}/void`, payload);
+    return response.data;
+  },
+
+  // Refund payment
+  async refundPayment(id, amountPaise = null, reason = '') {
+    const payload = { reason };
+    if (amountPaise) payload.amountPaise = amountPaise;
+    const response = await client.post(`/payments/${id}/refund`, payload);
+    return response.data;
+  },
+
+  // Get refunds for payment
+  async getRefunds(id) {
+    const response = await client.get(`/payments/${id}/refunds`);
+    return response.data;
+  },
+
+  // Get payment timeline
+  async getTimeline(id) {
+    const response = await client.get(`/payments/${id}/timeline`);
+    return response.data;
+  }
+};
+
+export default paymentAPI;
+```
+
+FILE: src/api/gatewayAPI.js
+PURPOSE: Gateway endpoints
+
+```javascript
+import client from './client';
+
+const gatewayAPI = {
+  // List all gateways
+  async listGateways() {
+    const response = await client.get('/gateways');
+    return response.data;
+  },
+
+  // Get gateway health
+  async getHealth(gatewayName) {
+    const response = await client.get(`/gateways/${gatewayName}/health`);
+    return response.data;
+  },
+
+  // Get gateway metrics
+  async getMetrics(gatewayName) {
+    const response = await client.get(`/gateways/${gatewayName}/metrics`);
+    return response.data;
+  },
+
+  // Update gateway config
+  async updateConfig(gatewayName, config) {
+    const response = await client.put(`/gateways/${gatewayName}/config`, config);
+    return response.data;
+  }
+};
+
+export default gatewayAPI;
+```
+
+FILE: src/api/routingAPI.js
+PURPOSE: Routing endpoints
+
+```javascript
+import client from './client';
+
+const routingAPI = {
+  // Get routing configuration
+  async getConfig() {
+    const response = await client.get('/routing');
+    return response.data;
+  },
+
+  // Update routing configuration
+  async updateConfig(routes) {
+    const response = await client.put('/routing', { routes });
+    return response.data;
+  }
+};
+
+export default routingAPI;
+```
+
+FILE: src/api/analyticsAPI.js
+PURPOSE: Analytics endpoints
+
+```javascript
+import client from './client';
+
+const analyticsAPI = {
+  // Get success rate metrics
+  async getSuccessRate(period = '24h', gateway = null) {
+    let url = `/analytics/success-rate?period=${period}`;
+    if (gateway) url += `&gateway=${gateway}`;
+    const response = await client.get(url);
+    return response.data;
+  },
+
+  // Get volume metrics
+  async getVolume(period = '24h') {
+    const response = await client.get(`/analytics/volume?period=${period}`);
+    return response.data;
+  }
+};
+
+export default analyticsAPI;
+```
+
+FILE: src/api/reconciliationAPI.js
+PURPOSE: Reconciliation endpoints
+
+```javascript
+import client from './client';
+
+const reconciliationAPI = {
+  // Trigger reconciliation
+  async trigger() {
+    const response = await client.post('/reconciliation/trigger');
+    return response.data;
+  },
+
+  // Get reconciliation report
+  async getReport(runId) {
+    const response = await client.get(`/reconciliation/reports/${runId}`);
+    return response.data;
+  }
+};
+
+export default reconciliationAPI;
+```
+
+FILE: src/api/webhookAPI.js
+PURPOSE: Webhook endpoints
+
+```javascript
+import client from './client';
+
+const webhookAPI = {
+  // Get webhook health
+  async getHealth() {
+    const response = await client.get('/webhooks/health');
+    return response.data;
+  },
+
+  // Get webhook statistics
+  async getStats() {
+    const response = await client.get('/webhooks/stats');
+    return response.data;
+  }
+};
+
+export default webhookAPI;
+```
+
+FILE: src/api/healthAPI.js
+PURPOSE: System health check
+
+```javascript
+import client from './client';
+
+const healthAPI = {
+  // System health check
+  async check() {
+    const response = await client.get('/health');
+    return response.data;
+  }
+};
+
+export default healthAPI;
+```
+
+================================================================================
+6. STATE MANAGEMENT ARCHITECTURE
+================================================================================
+
+STATE MANAGEMENT APPROACH: Using Zustand (lightweight, simple)
+
+FILE: src/store/authStore.js
+PURPOSE: Authentication state
+
+```javascript
+import { create } from 'zustand';
+
+export const useAuthStore = create((set) => ({
+  apiKey: localStorage.getItem('X-API-Key') || '',
+  isAuthenticated: !!localStorage.getItem('X-API-Key'),
+  
+  setApiKey: (key) => {
+    localStorage.setItem('X-API-Key', key);
+    set({ apiKey: key, isAuthenticated: true });
+  },
+  
+  logout: () => {
+    localStorage.removeItem('X-API-Key');
+    set({ apiKey: '', isAuthenticated: false });
+  },
+  
+  checkAuth: () => {
+    const key = localStorage.getItem('X-API-Key');
+    set({ apiKey: key || '', isAuthenticated: !!key });
+  }
+}));
+```
+
+FILE: src/store/paymentStore.js
+PURPOSE: Payment state
+
+```javascript
+import { create } from 'zustand';
+import paymentAPI from '../api/paymentAPI';
+
+export const usePaymentStore = create((set) => ({
+  payments: [],
+  selectedPayment: null,
+  loading: false,
+  error: null,
+  
+  // Fetch all payments (with search/filter)
+  fetchPayments: async (filters = {}) => {
+    set({ loading: true, error: null });
+    try {
+      // For now, fetch single payment by merchant order ID if provided
+      let result;
+      if (filters.merchantOrderId) {
+        result = await paymentAPI.getPaymentByMerchantOrderId(filters.merchantOrderId);
+        set({ payments: result.data ? [result.data] : [] });
+      } else {
+        set({ payments: [] });
+      }
+    } catch (error) {
+      set({ error: error.message });
+    } finally {
+      set({ loading: false });
+    }
+  },
+  
+  // Create payment
+  createPayment: async (payload) => {
+    set({ loading: true, error: null });
+    try {
+      const result = await paymentAPI.createPayment(payload);
+      set((state) => ({ payments: [...state.payments, result.data] }));
+      return result.data;
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    } finally {
+      set({ loading: false });
+    }
+  },
+  
+  // Select payment
+  selectPayment: async (id) => {
+    set({ loading: true, error: null });
+    try {
+      const result = await paymentAPI.getPaymentById(id);
+      set({ selectedPayment: result.data });
+      return result.data;
+    } catch (error) {
+      set({ error: error.message });
+    } finally {
+      set({ loading: false });
+    }
+  },
+  
+  // Capture payment
+  capturePayment: async (id, amount) => {
+    set({ loading: true, error: null });
+    try {
+      const result = await paymentAPI.capturePayment(id, amount);
+      set((state) => ({
+        selectedPayment: result.data
+      }));
+      return result.data;
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    } finally {
+      set({ loading: false });
+    }
+  },
+  
+  // Void payment
+  voidPayment: async (id, reason) => {
+    set({ loading: true, error: null });
+    try {
+      const result = await paymentAPI.voidPayment(id, reason);
+      set({ selectedPayment: result.data });
+      return result.data;
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    } finally {
+      set({ loading: false });
+    }
+  },
+  
+  // Refund payment
+  refundPayment: async (id, amount, reason) => {
+    set({ loading: true, error: null });
+    try {
+      const result = await paymentAPI.refundPayment(id, amount, reason);
+      set({ selectedPayment: result.data });
+      return result.data;
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    } finally {
+      set({ loading: false });
+    }
+  }
+}));
+```
+
+FILE: src/store/gatewayStore.js
+PURPOSE: Gateway state
+
+```javascript
+import { create } from 'zustand';
+import gatewayAPI from '../api/gatewayAPI';
+
+export const useGatewayStore = create((set) => ({
+  gateways: [],
+  gatewayHealth: {},
+  gatewayMetrics: {},
+  loading: false,
+  error: null,
+  
+  // Fetch all gateways
+  fetchGateways: async () => {
+    set({ loading: true, error: null });
+    try {
+      const result = await gatewayAPI.listGateways();
+      set({ gateways: result.data || [] });
+    } catch (error) {
+      set({ error: error.message });
+    } finally {
+      set({ loading: false });
+    }
+  },
+  
+  // Fetch gateway health
+  fetchHealth: async (gatewayName) => {
+    try {
+      const result = await gatewayAPI.getHealth(gatewayName);
+      set((state) => ({
+        gatewayHealth: {
+          ...state.gatewayHealth,
+          [gatewayName]: result.data
+        }
+      }));
+    } catch (error) {
+      set({ error: error.message });
+    }
+  },
+  
+  // Fetch gateway metrics
+  fetchMetrics: async (gatewayName) => {
+    try {
+      const result = await gatewayAPI.getMetrics(gatewayName);
+      set((state) => ({
+        gatewayMetrics: {
+          ...state.gatewayMetrics,
+          [gatewayName]: result.data
+        }
+      }));
+    } catch (error) {
+      set({ error: error.message });
+    }
+  }
+}));
+```
+
+FILE: src/store/routingStore.js
+PURPOSE: Routing state
+
+```javascript
+import { create } from 'zustand';
+import routingAPI from '../api/routingAPI';
+
+export const useRoutingStore = create((set) => ({
+  routingConfig: null,
+  loading: false,
+  error: null,
+  
+  // Fetch routing config
+  fetchConfig: async () => {
+    set({ loading: true, error: null });
+    try {
+      const result = await routingAPI.getConfig();
+      set({ routingConfig: result.data });
+    } catch (error) {
+      set({ error: error.message });
+    } finally {
+      set({ loading: false });
+    }
+  },
+  
+  // Update routing config
+  updateConfig: async (routes) => {
+    set({ loading: true, error: null });
+    try {
+      const result = await routingAPI.updateConfig(routes);
+      set({ routingConfig: result.data });
+      return result.data;
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    } finally {
+      set({ loading: false });
+    }
+  }
+}));
+```
+
+FILE: src/store/analyticsStore.js
+PURPOSE: Analytics state
+
+```javascript
+import { create } from 'zustand';
+import analyticsAPI from '../api/analyticsAPI';
+
+export const useAnalyticsStore = create((set) => ({
+  successRate: null,
+  volume: null,
+  loading: false,
+  error: null,
+  
+  // Fetch success rate
+  fetchSuccessRate: async (period = '24h', gateway = null) => {
+    set({ loading: true, error: null });
+    try {
+      const result = await analyticsAPI.getSuccessRate(period, gateway);
+      set({ successRate: result.data });
+    } catch (error) {
+      set({ error: error.message });
+    } finally {
+      set({ loading: false });
+    }
+  },
+  
+  // Fetch volume
+  fetchVolume: async (period = '24h') => {
+    set({ loading: true, error: null });
+    try {
+      const result = await analyticsAPI.getVolume(period);
+      set({ volume: result.data });
+    } catch (error) {
+      set({ error: error.message });
+    } finally {
+      set({ loading: false });
+    }
+  }
+}));
+```
+
+FILE: src/store/index.js
+PURPOSE: Export all stores
+
+```javascript
+export { useAuthStore } from './authStore';
+export { usePaymentStore } from './paymentStore';
+export { useGatewayStore } from './gatewayStore';
+export { useRoutingStore } from './routingStore';
+export { useAnalyticsStore } from './analyticsStore';
+```
+
+================================================================================
+7. COMPONENT STRUCTURE & IMPLEMENTATION
+================================================================================
+
+COMPONENT HIERARCHY:
+
+App
+├── Layout
+│   ├── Navbar
+│   ├── Sidebar
+│   └── Main Content Area
+│       ├── Dashboard Page
+│       ├── Payments Page
+│       │   ├── PaymentForm
+│       │   └── PaymentList
+│       │       └── PaymentCard
+│       ├── Gateways Page
+│       │   └── GatewayList
+│       │       └── GatewayCard
+│       ├── Routing Page
+│       │   └── RoutingConfig
+│       ├── Analytics Page
+│       │   ├── SuccessRateChart
+│       │   └── VolumeChart
+│       └── Reconciliation Page
+
+KEY COMPONENTS:
+
+FILE: src/components/Common/Layout.jsx
+```javascript
+import React from 'react';
+import Navbar from './Navbar';
+import Sidebar from './Sidebar';
+
+export default function Layout({ children }) {
+  return (
+    <div className="flex h-screen bg-gray-100">
+      <Sidebar />
+      <div className="flex-1 flex flex-col overflow-hidden">
+        <Navbar />
+        <main className="flex-1 overflow-y-auto">
+          <div className="max-w-7xl mx-auto p-6">
+            {children}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+```
+
+FILE: src/components/Payments/PaymentForm.jsx
+```javascript
+import React, { useState } from 'react';
+import { usePaymentStore } from '../../store';
+import toast from 'react-hot-toast';
+
+export default function PaymentForm() {
+  const [formData, setFormData] = useState({
+    merchantId: '',
+    merchantOrderId: '',
+    amountPaise: '',
+    currency: 'INR',
+    paymentMethod: 'CARD',
+    metadata: {}
+  });
+  
+  const createPayment = usePaymentStore((state) => state.createPayment);
+  const loading = usePaymentStore((state) => state.loading);
+  
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+  
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const result = await createPayment(formData);
+      toast.success(`Payment created: ${result.id}`);
+      setFormData({
+        merchantId: '',
+        merchantOrderId: '',
+        amountPaise: '',
+        currency: 'INR',
+        paymentMethod: 'CARD',
+        metadata: {}
+      });
+    } catch (error) {
+      toast.error(error.message);
+    }
+  };
+  
+  return (
+    <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow p-6 max-w-md">
+      <h2 className="text-2xl font-bold mb-4">Create Payment</h2>
+      
+      <input
+        type="text"
+        name="merchantId"
+        placeholder="Merchant ID"
+        value={formData.merchantId}
+        onChange={handleChange}
+        required
+        className="w-full px-4 py-2 border rounded mb-4"
+      />
+      
+      <input
+        type="text"
+        name="merchantOrderId"
+        placeholder="Order ID"
+        value={formData.merchantOrderId}
+        onChange={handleChange}
+        required
+        className="w-full px-4 py-2 border rounded mb-4"
+      />
+      
+      <input
+        type="number"
+        name="amountPaise"
+        placeholder="Amount (paise)"
+        value={formData.amountPaise}
+        onChange={handleChange}
+        required
+        className="w-full px-4 py-2 border rounded mb-4"
+      />
+      
+      <select
+        name="paymentMethod"
+        value={formData.paymentMethod}
+        onChange={handleChange}
+        className="w-full px-4 py-2 border rounded mb-4"
+      >
+        <option value="CARD">Card</option>
+        <option value="UPI">UPI</option>
+        <option value="NETBANKING">Net Banking</option>
+        <option value="WALLET">Wallet</option>
+      </select>
+      
+      <button
+        type="submit"
+        disabled={loading}
+        className="w-full bg-blue-600 text-white py-2 rounded font-semibold hover:bg-blue-700 disabled:opacity-50"
+      >
+        {loading ? 'Creating...' : 'Create Payment'}
+      </button>
+    </form>
+  );
+}
+```
+
+FILE: src/components/Common/ErrorBoundary.jsx
+```javascript
+import React from 'react';
+
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+  
+  componentDidCatch(error, errorInfo) {
+    console.error('Error caught:', error, errorInfo);
+  }
+  
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="bg-red-50 border border-red-200 rounded p-4 m-4">
+          <h2 className="text-red-800 font-bold mb-2">Something went wrong</h2>
+          <p className="text-red-700">{this.state.error?.message}</p>
+          <button
+            onClick={() => this.setState({ hasError: false })}
+            className="mt-4 px-4 py-2 bg-red-600 text-white rounded"
+          >
+            Try Again
+          </button>
+        </div>
+      );
+    }
+    
+    return this.props.children;
+  }
+}
+
+export default ErrorBoundary;
+```
+
+================================================================================
+8. ROUTING CONFIGURATION
+================================================================================
+
+FILE: src/App.jsx
+```javascript
+import React, { useEffect } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import ErrorBoundary from './components/Common/ErrorBoundary';
+import PrivateRoute from './components/Auth/PrivateRoute';
+import Layout from './components/Common/Layout';
+
+// Pages
+import Login from './pages/Login';
+import Dashboard from './pages/Dashboard';
+import Payments from './pages/Payments';
+import PaymentDetail from './pages/PaymentDetail';
+import Gateways from './pages/Gateways';
+import Routing from './pages/Routing';
+import Analytics from './pages/Analytics';
+import Reconciliation from './pages/Reconciliation';
+import NotFound from './pages/NotFound';
+
+function App() {
+  return (
+    <ErrorBoundary>
+      <Router>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          
+          <Route element={<PrivateRoute />}>
+            <Route element={<Layout><Dashboard /></Layout>} path="/" />
+            <Route element={<Layout><Payments /></Layout>} path="/payments" />
+            <Route element={<Layout><PaymentDetail /></Layout>} path="/payments/:id" />
+            <Route element={<Layout><Gateways /></Layout>} path="/gateways" />
+            <Route element={<Layout><Routing /></Layout>} path="/routing" />
+            <Route element={<Layout><Analytics /></Layout>} path="/analytics" />
+            <Route element={<Layout><Reconciliation /></Layout>} path="/reconciliation" />
+          </Route>
+          
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </Router>
+    </ErrorBoundary>
+  );
+}
+
+export default App;
+```
+
+FILE: src/components/Auth/PrivateRoute.jsx
+```javascript
+import React from 'react';
+import { Navigate, Outlet } from 'react-router-dom';
+import { useAuthStore } from '../../store';
+
+export default function PrivateRoute() {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  
+  return <Outlet />;
+}
+```
+
+ROUTE STRUCTURE:
+```
+/ (Dashboard)
+├── /payments (Payments List)
+├── /payments/:id (Payment Detail)
+├── /gateways (Gateway Management)
+├── /routing (Routing Configuration)
+├── /analytics (Analytics Dashboard)
+├── /reconciliation (Reconciliation)
+└── /login (Login Page)
+```
+
+================================================================================
+9. AUTHENTICATION & SECURITY
+================================================================================
+
+AUTHENTICATION METHOD: API Key via Header
+
+FILE: src/pages/Login.jsx
+```javascript
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuthStore } from '../store';
+import toast from 'react-hot-toast';
+
+export default function Login() {
+  const [apiKey, setApiKey] = useState('');
+  const navigate = useNavigate();
+  const setAuthKey = useAuthStore((state) => state.setApiKey);
+  
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!apiKey.trim()) {
+      toast.error('Please enter API key');
+      return;
+    }
+    setAuthKey(apiKey);
+    toast.success('Logged in successfully');
+    navigate('/');
+  };
+  
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-100">
+      <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow p-8 max-w-md w-full">
+        <h2 className="text-2xl font-bold mb-6">Payment Orchestration</h2>
+        
+        <input
+          type="password"
+          value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+          placeholder="Enter API Key"
+          className="w-full px-4 py-2 border rounded mb-4"
+        />
+        
+        <button
+          type="submit"
+          className="w-full bg-blue-600 text-white py-2 rounded font-semibold hover:bg-blue-700"
+        >
+          Login
+        </button>
+      </form>
+    </div>
+  );
+}
+```
+
+SECURITY BEST PRACTICES:
+- Store API key only in localStorage (or sessionStorage for sensitive)
+- Add API key to all requests via interceptor
+- Remove API key on logout
+- Redirect to login on 401 response
+- Use HTTPS in production
+- Never log API key to console
+- Implement CSRF protection if needed
+
+================================================================================
+10. COMPLETE API ENDPOINTS REFERENCE
+================================================================================
+
+PAYMENT ENDPOINTS:
+1. POST /payments
+   - Create new payment
+   - Request: { merchantId, merchantOrderId, amountPaise, currency, paymentMethod, metadata }
+   - Response: { id, state, merchantId, amountPaise, ... }
+
+2. GET /payments/{id}
+   - Get payment by ID
+   - Response: Payment object
+
+3. GET /payments?merchant_order_id=XXX
+   - Get payment by merchant order ID
+   - Response: Payment object
+
+4. POST /payments/{id}/capture
+   - Capture authorized payment
+   - Request: { amountPaise (optional) }
+   - State: AUTHORIZED → CAPTURED
+
+5. POST /payments/{id}/void
+   - Void authorized payment
+   - Request: { reason (optional) }
+   - State: AUTHORIZED → VOIDED
+
+6. POST /payments/{id}/refund
+   - Refund payment
+   - Request: { amountPaise (optional), reason (optional) }
+   - State: CAPTURED → REFUNDED or PARTIALLY_REFUNDED
+
+7. GET /payments/{id}/refunds
+   - Get refunds for payment
+   - Response: Array of refund records
+
+8. GET /payments/{id}/timeline
+   - Get state transition history
+   - Response: Array of state transitions
+
+GATEWAY ENDPOINTS:
+9. GET /gateways
+   - List all gateways
+   - Response: Array of gateway objects
+
+10. GET /gateways/{name}/health
+    - Get gateway health status
+    - Response: { status, isHealthy, metrics, ... }
+
+11. GET /gateways/{name}/metrics
+    - Get gateway performance metrics
+    - Response: Performance data
+
+12. PUT /gateways/{name}/config
+    - Update gateway configuration
+    - Request: Configuration object
+
+ROUTING ENDPOINTS:
+13. GET /routing
+    - Get current routing configuration
+    - Response: { routes: [{gateway, weight, percentage}, ...] }
+
+14. PUT /routing
+    - Update routing configuration
+    - Request: { routes: [{gateway, weight}, ...] }
+
+ANALYTICS ENDPOINTS:
+15. GET /analytics/success-rate?period=24h&gateway=razorpay
+    - Get success rate analytics
+    - Response: { period, metrics: [{gateway, total, successful, successRate}, ...] }
+
+16. GET /analytics/volume?period=24h
+    - Get transaction volume
+    - Response: { period, volumeData: [{timestamp, transactionCount, totalAmount}, ...] }
+
+RECONCILIATION ENDPOINTS:
+17. POST /reconciliation/trigger
+    - Trigger reconciliation run
+    - Response: { runId }
+
+18. GET /reconciliation/reports/{run_id}
+    - Get reconciliation report
+    - Response: { runId, status, summary, ... }
+
+WEBHOOK ENDPOINTS (Internal):
+19. POST /webhooks/razorpay
+    - Receive Razorpay webhooks
+    - Headers: X-Razorpay-Signature
+
+20. POST /webhooks/stripe
+    - Receive Stripe webhooks
+    - Headers: Stripe signature
+
+21. POST /webhooks/payu
+    - Receive PayU webhooks
+
+22. POST /webhooks/upi
+    - Receive UPI webhooks
+
+23. GET /webhooks/health
+    - Get webhook health status
+    - Response: { status, webhooks, timestamp }
+
+24. GET /webhooks/stats
+    - Get webhook statistics
+    - Response: { stats, timestamp }
+
+HEALTH ENDPOINTS:
+25. GET /health
+    - System health check
+    - Response: { status, timestamp, services }
+
+================================================================================
+11. FEATURE IMPLEMENTATION DETAILS
+================================================================================
+
+FEATURE 1: PAYMENT MANAGEMENT
+Components Required:
+- PaymentForm: Create new payments
+- PaymentList: Display payments with search/filter
+- PaymentCard: Individual payment card in list
+- PaymentDetails: Full payment information
+- PaymentTimeline: State transitions
+- RefundModal: Refund form
+- CaptureModal: Capture form
+
+Flow:
+1. User fills PaymentForm with merchant ID, order ID, amount
+2. Frontend sends POST /payments
+3. Backend creates transaction (state: CREATED)
+4. Payment appears in list
+5. User can capture (state: AUTHORIZED → CAPTURED)
+6. User can refund (state: CAPTURED → REFUNDED)
+7. Timeline shows all transitions
+
+State Management:
+- usePaymentStore handles all payment operations
+- Selected payment stored for detail view
+- Loading and error states managed
+
+FEATURE 2: GATEWAY MONITORING
+Components Required:
+- GatewayList: Display all gateways
+- GatewayCard: Individual gateway card with health
+- GatewayHealth: Real-time health indicator
+- GatewayMetrics: Performance chart
+
+Flow:
+1. Load GatewayList on mount
+2. Fetch all gateways from GET /gateways
+3. For each gateway, fetch health from GET /gateways/{name}/health
+4. Poll health status every 30 seconds (optional)
+5. Display health badges: UP (green), DOWN (red), DEGRADED (yellow)
+
+State Management:
+- useGatewayStore manages gateway data
+- Health status cached with timestamp
+- Metrics fetched on demand
+
+FEATURE 3: ROUTING CONFIGURATION
+Components Required:
+- RoutingConfig: Form for weight adjustment
+- RoutingWeightSlider: Slider component for each gateway
+- RoutingPreview: Show load distribution
+
+Flow:
+1. Load current routing from GET /routing
+2. Display sliders for each gateway weight
+3. User adjusts weights (must sum to 100%)
+4. Submit to PUT /routing
+5. Show updated distribution
+
+Validation:
+- Weights must sum to 100%
+- Each weight must be >= 0
+- At least one gateway must be > 0%
+
+FEATURE 4: ANALYTICS DASHBOARD
+Components Required:
+- Dashboard: Main analytics view
+- SuccessRateChart: Line/bar chart
+- VolumeChart: Area chart
+- PeriodSelector: 24h, 7d, 30d options
+- GatewayComparison: Side-by-side metrics
+
+Flow:
+1. User selects time period
+2. Frontend calls GET /analytics/success-rate?period=24h
+3. Frontend calls GET /analytics/volume?period=24h
+4. Display data in charts (use Chart.js or Recharts)
+5. Allow filtering by gateway
+
+Data Processing:
+- Convert paise to INR for display
+- Format dates based on period
+- Calculate percentages
+- Aggregate metrics
+
+FEATURE 5: RECONCILIATION MANAGEMENT
+Components Required:
+- ReconciliationForm: Trigger button
+- ReconciliationStatus: Current status display
+- ReconciliationReport: Report details
+- DiscrepancyList: Mismatches display
+
+Flow:
+1. Admin clicks "Trigger Reconciliation"
+2. Frontend calls POST /reconciliation/trigger
+3. Get runId and poll for status
+4. Display status: PENDING → PROCESSING → COMPLETED
+5. Show report with matched/mismatched count
+6. Display discrepancies in table
+
+Polling Strategy:
+- Poll GET /reconciliation/reports/{runId} every 5 seconds
+- Stop when status is COMPLETED or FAILED
+- Show progress indicator during PROCESSING
+
+================================================================================
+12. ERROR HANDLING & VALIDATION
+================================================================================
+
+FILE: src/utils/apiErrorMap.js
+PURPOSE: Map API errors to user-friendly messages
+
+```javascript
+const ERROR_MAP = {
+  PAYMENT_NOT_FOUND: 'Payment not found',
+  PAYMENT_CREATION_FAILED: 'Failed to create payment',
+  INVALID_AMOUNT: 'Invalid payment amount',
+  INVALID_STATE_TRANSITION: 'Invalid payment state',
+  GATEWAY_UNAVAILABLE: 'Payment gateway is currently unavailable',
+  INSUFFICIENT_FUNDS: 'Insufficient funds',
+  DUPLICATE_REQUEST: 'Duplicate request detected',
+  UNAUTHORIZED: 'Unauthorized access',
+  FORBIDDEN: 'Access forbidden',
+  RATE_LIMIT_EXCEEDED: 'Too many requests, please try again later'
+};
+
+export function getErrorMessage(error) {
+  if (error?.response?.data?.error?.code) {
+    return ERROR_MAP[error.response.data.error.code] || error.response.data.error.message;
+  }
+  return error?.message || 'An unexpected error occurred';
+}
+```
+
+FILE: src/utils/validators.js
+PURPOSE: Form validation
+
+```javascript
+export function validatePaymentForm(data) {
+  const errors = {};
+  
+  if (!data.merchantId?.trim()) {
+    errors.merchantId = 'Merchant ID is required';
+  }
+  
+  if (!data.merchantOrderId?.trim()) {
+    errors.merchantOrderId = 'Order ID is required';
+  }
+  
+  if (!data.amountPaise || data.amountPaise <= 0) {
+    errors.amountPaise = 'Amount must be greater than 0';
+  }
+  
+  if (!data.paymentMethod) {
+    errors.paymentMethod = 'Payment method is required';
+  }
+  
+  return errors;
+}
+
+export function validateRoutingWeights(routes) {
+  const totalWeight = routes.reduce((sum, r) => sum + r.weight, 0);
+  if (totalWeight !== 100) {
+    return `Total weight must be 100%, currently ${totalWeight}%`;
+  }
+  return null;
+}
+```
+
+FILE: src/utils/errorHandler.js
+PURPOSE: Global error handling
+
+```javascript
+import { getErrorMessage } from './apiErrorMap';
+import toast from 'react-hot-toast';
+
+export function handleError(error) {
+  console.error('Error:', error);
+  
+  if (error?.response?.status === 401) {
+    toast.error('Session expired, please login again');
+    // Redirect to login
+    window.location.href = '/login';
+    return;
+  }
+  
+  if (error?.response?.status === 403) {
+    toast.error('You do not have permission to perform this action');
+    return;
+  }
+  
+  if (error?.response?.status === 429) {
+    toast.error('Too many requests, please try again later');
+    return;
+  }
+  
+  const message = getErrorMessage(error);
+  toast.error(message);
+}
+```
+
+ERROR TYPES TO HANDLE:
+- Network errors (offline)
+- API errors (400, 401, 403, 404, 500)
+- Validation errors (form)
+- State transition errors
+- Duplicate request errors
+- Rate limiting errors
+- Timeout errors
+
+================================================================================
+13. TESTING STRATEGY
+================================================================================
+
+TEST STRUCTURE:
+```
+tests/
+├── unit/
+│   ├── utils.test.js
+│   ├── validators.test.js
+│   └── formatters.test.js
+├── components/
+│   ├── PaymentForm.test.jsx
+│   ├── GatewayList.test.jsx
+│   └── ErrorBoundary.test.jsx
+├── store/
+│   ├── paymentStore.test.js
+│   └── authStore.test.js
+├── integration/
+│   ├── payment-flow.test.js
+│   └── gateway-monitoring.test.js
+└── setup.js
+```
+
+EXAMPLE TEST: src/components/Payments/PaymentForm.test.jsx
+```javascript
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import PaymentForm from './PaymentForm';
+import * as paymentAPI from '../../api/paymentAPI';
+
+vi.mock('../../api/paymentAPI');
+
+describe('PaymentForm', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  
+  it('should render form fields', () => {
+    render(<PaymentForm />);
+    expect(screen.getByPlaceholderText('Merchant ID')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Order ID')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Amount (paise)')).toBeInTheDocument();
+  });
+  
+  it('should submit form with valid data', async () => {
+    paymentAPI.createPayment.mockResolvedValue({
+      data: { id: 'pay_123', state: 'CREATED' }
+    });
+    
+    render(<PaymentForm />);
+    
+    fireEvent.change(screen.getByPlaceholderText('Merchant ID'), {
+      target: { value: 'merchant_1' }
+    });
+    fireEvent.change(screen.getByPlaceholderText('Order ID'), {
+      target: { value: 'order_1' }
+    });
+    fireEvent.change(screen.getByPlaceholderText('Amount (paise)'), {
+      target: { value: '10000' }
+    });
+    
+    fireEvent.click(screen.getByRole('button', { name: /create payment/i }));
+    
+    await waitFor(() => {
+      expect(paymentAPI.createPayment).toHaveBeenCalled();
+    });
+  });
+});
+```
+
+TESTING APPROACH:
+- Unit tests for utilities and validators
+- Component tests for UI rendering and interaction
+- Integration tests for API flows
+- Mock API calls using MSW or vitest
+- Test error states
+- Test loading states
+- Test form validation
+- Test state management
+
+TEST COVERAGE TARGETS:
+- Utils: 90%+ coverage
+- Components: 80%+ coverage
+- Stores: 85%+ coverage
+- Overall: 80%+ coverage
+
+================================================================================
+14. DEPLOYMENT & ENVIRONMENT CONFIGURATION
+================================================================================
+
+ENVIRONMENT VARIABLES:
+
+.env.development
+```
+VITE_API_BASE_URL=http://localhost:3000/api/v1
+VITE_API_KEY=dev_key_12345
+VITE_LOG_LEVEL=debug
+```
+
+.env.production
+```
+VITE_API_BASE_URL=https://api.payment-orchestration.example.com/api/v1
+VITE_API_KEY=
+VITE_LOG_LEVEL=error
+```
+
+BUILD & DEPLOYMENT:
+
+1. LOCAL DEVELOPMENT:
+```bash
+npm run dev
+# Runs on http://localhost:5173
+# Backend must be running on http://localhost:3000
+```
+
+2. PRODUCTION BUILD:
+```bash
+npm run build
+# Creates optimized build in dist/ folder
+# Output: HTML, CSS, JS bundles
+# Size: ~200-300 KB gzipped
+```
+
+3. PRODUCTION DEPLOYMENT OPTIONS:
+
+Option A: Static Hosting (Vercel, Netlify, GitHub Pages)
+```bash
+npm run build
+# Deploy dist/ folder to Vercel/Netlify
+# Set environment variables in hosting platform
+```
+
+Option B: Docker
+```dockerfile
+FROM node:18-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm install
+COPY . .
+RUN npm run build
+
+FROM nginx:alpine
+COPY --from=build /app/dist /usr/share/nginx/html
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+EXPOSE 80
+CMD ["nginx", "-g", "daemon off;"]
+```
+
+Option C: Docker Compose (with backend)
+```yaml
+version: '3.8'
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "80:80"
+    environment:
+      VITE_API_BASE_URL: http://backend:3000/api/v1
+    depends_on:
+      - backend
+  
+  backend:
+    image: payment-orchestration-backend:latest
+    ports:
+      - "3000:3000"
+    environment:
+      DB_HOST: postgres
+      REDIS_HOST: redis
+    depends_on:
+      - postgres
+      - redis
+```
+
+PERFORMANCE OPTIMIZATION:
+- Code splitting (React Router)
+- Lazy loading components
+- Image optimization
+- Minification and compression
+- Caching strategies
+- CDN for static assets
+
+MONITORING & LOGGING:
+- Frontend error tracking (Sentry)
+- User analytics (Google Analytics)
+- Performance monitoring
+- API response times tracking
+
+================================================================================
+QUICK START CHECKLIST
+================================================================================
+
+□ Create frontend folder structure
+□ Install dependencies (npm install)
+□ Configure Vite, Tailwind, PostCSS
+□ Create environment files
+□ Set up API client and services
+□ Create Zustand stores
+□ Build common components
+□ Implement routing
+□ Create page components
+□ Add authentication flow
+□ Implement error handling
+□ Add form validation
+□ Set up state management
+□ Test API integration
+□ Set up testing framework
+□ Create documentation
+□ Deploy to production
+
+================================================================================
+SUMMARY
+================================================================================
+
+This specification provides a complete end-to-end guide for building the 
+Payment Orchestration frontend application. The frontend is built with React,
+Vite, Tailwind CSS, and Zustand, communicating with the backend via REST API.
+
+Key deliverables:
+1. Responsive UI for payment management
+2. Real-time gateway health monitoring
+3. Analytics dashboards
+4. Admin configuration panels
+5. Webhook monitoring
+6. Secure authentication via API keys
+7. Comprehensive error handling
+8. Full test coverage
+
+The architecture is modular, maintainable, and scalable for future features.
+
+================================================================================
+END OF SPECIFICATION
+================================================================================
